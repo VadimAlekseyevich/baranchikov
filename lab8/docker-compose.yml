@@ -1,0 +1,148 @@
+services:
+  zookeeper:
+    image: zookeeper:3.9.3
+    environment:
+      ZOO_TICK_TIME: "1000"
+      ZOO_MIN_SESSION_TIMEOUT: "2000"
+      ZOO_MAX_SESSION_TIMEOUT: "20000"
+    volumes:
+      - election-data:/data
+      - election-log:/datalog
+    restart: unless-stopped
+
+  database-0:
+    build: .
+    command: ["java", "-cp", "target/classes:target/dependency/*", "org.example.exchange.distributed.DatabaseMain"]
+    volumes:
+      - shard-0-data:/app/data
+    restart: unless-stopped
+
+  storage-0:
+    build: .
+    depends_on:
+      - database-0
+    environment:
+      H2_URL: "jdbc:h2:tcp://database-0:9092/exchange;WRITE_DELAY=0;LOCK_TIMEOUT=30000"
+      STORAGE_PORT: "9102"
+    command: ["java", "-cp", "target/classes:target/dependency/*", "org.example.exchange.distributed.StorageMain"]
+    restart: unless-stopped
+
+  business-0:
+    build: .
+    depends_on:
+      - zookeeper
+      - storage-0
+      - storage-1
+      - storage-2
+    environment:
+      BUSINESS_ID: "business-0"
+      PAIR_CAPACITY: "${BUSINESS_0_CAPACITY:-64}"
+      ZOOKEEPER_HOST: "zookeeper:2181"
+      STORAGE_SHARDS: "storage-0,storage-1,storage-2"
+      STORAGE_PORT: "9102"
+      BUSINESS_PORT: "9101"
+    command: ["java", "-cp", "target/classes:target/dependency/*", "org.example.exchange.distributed.BusinessMain"]
+    restart: unless-stopped
+
+  database-1:
+    build: .
+    command: ["java", "-cp", "target/classes:target/dependency/*", "org.example.exchange.distributed.DatabaseMain"]
+    volumes:
+      - shard-1-data:/app/data
+    restart: unless-stopped
+
+  storage-1:
+    build: .
+    depends_on:
+      - database-1
+    environment:
+      H2_URL: "jdbc:h2:tcp://database-1:9092/exchange;WRITE_DELAY=0;LOCK_TIMEOUT=30000"
+      STORAGE_PORT: "9102"
+    command: ["java", "-cp", "target/classes:target/dependency/*", "org.example.exchange.distributed.StorageMain"]
+    restart: unless-stopped
+
+  business-1:
+    build: .
+    depends_on:
+      - zookeeper
+      - storage-0
+      - storage-1
+      - storage-2
+    environment:
+      BUSINESS_ID: "business-1"
+      PAIR_CAPACITY: "${BUSINESS_1_CAPACITY:-64}"
+      ZOOKEEPER_HOST: "zookeeper:2181"
+      STORAGE_SHARDS: "storage-0,storage-1,storage-2"
+      STORAGE_PORT: "9102"
+      BUSINESS_PORT: "9101"
+    command: ["java", "-cp", "target/classes:target/dependency/*", "org.example.exchange.distributed.BusinessMain"]
+    restart: unless-stopped
+
+  database-2:
+    build: .
+    command: ["java", "-cp", "target/classes:target/dependency/*", "org.example.exchange.distributed.DatabaseMain"]
+    volumes:
+      - shard-2-data:/app/data
+    restart: unless-stopped
+
+  storage-2:
+    build: .
+    depends_on:
+      - database-2
+    environment:
+      H2_URL: "jdbc:h2:tcp://database-2:9092/exchange;WRITE_DELAY=0;LOCK_TIMEOUT=30000"
+      STORAGE_PORT: "9102"
+    command: ["java", "-cp", "target/classes:target/dependency/*", "org.example.exchange.distributed.StorageMain"]
+    restart: unless-stopped
+
+  business-2:
+    build: .
+    depends_on:
+      - zookeeper
+      - storage-0
+      - storage-1
+      - storage-2
+    environment:
+      BUSINESS_ID: "business-2"
+      PAIR_CAPACITY: "${BUSINESS_2_CAPACITY:-64}"
+      ZOOKEEPER_HOST: "zookeeper:2181"
+      STORAGE_SHARDS: "storage-0,storage-1,storage-2"
+      STORAGE_PORT: "9102"
+      BUSINESS_PORT: "9101"
+    command: ["java", "-cp", "target/classes:target/dependency/*", "org.example.exchange.distributed.BusinessMain"]
+    restart: unless-stopped
+
+  facade:
+    build: .
+    depends_on:
+      - business-0
+      - business-1
+      - business-2
+    environment:
+      ZOOKEEPER_HOST: "zookeeper:2181"
+      STORAGE_SHARD_COUNT: "3"
+      BUSINESS_SHARDS: "business-0,business-1,business-2"
+      BUSINESS_PORT: "9101"
+      FACADE_PORT: "9000"
+    command: ["java", "-cp", "target/classes:target/dependency/*", "org.example.exchange.distributed.FacadeMain"]
+    ports:
+      - "9000/udp"
+    restart: unless-stopped
+
+  tests:
+    build: .
+    depends_on:
+      - facade
+    environment:
+      EXCHANGE_HOST: facade
+      ZOOKEEPER_HOST: zookeeper:2181
+      EXCHANGE_PORT: "9000"
+    command: ["mvn", "-B", "test"]
+    profiles: ["tools"]
+
+volumes:
+  election-data:
+  election-log:
+  shard-0-data:
+  shard-1-data:
+  shard-2-data:
